@@ -1,0 +1,185 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roblox Friend Hub</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;padding:30px 15px;
+  background:#090e1b;color:white;
+  font-family:Arial,sans-serif;
+}
+main{max-width:750px;margin:auto}
+h1{text-align:center;font-size:36px}
+.subtitle{text-align:center;color:#9baac5}
+.panel{
+  background:#141e32;padding:22px;
+  border:1px solid #293b5c;
+  border-radius:18px;margin:20px 0;
+}
+input{
+  width:100%;padding:14px;margin:8px 0;
+  background:#0b1425;border:1px solid #344968;
+  color:white;border-radius:10px;
+}
+button,.profile{
+  display:inline-block;padding:12px;
+  background:#627fff;color:white;
+  border:0;border-radius:10px;
+  text-decoration:none;cursor:pointer;
+}
+button{width:100%;margin-top:10px}
+.member{
+  background:#0c1628;padding:14px;
+  border-radius:12px;margin:10px 0;
+  display:flex;align-items:center;
+  justify-content:space-between;gap:10px;
+}
+small{color:#a7b5ca}
+</style>
+</head>
+<body>
+<main>
+<h1>🎮 Roblox Friend Hub</h1>
+<p class="subtitle">Finde deine Freunde auf Roblox!</p>
+
+<section class="panel">
+<h2>Registrieren</h2>
+<form id="signup">
+<input id="name" placeholder="Dein Name" maxlength="24" required>
+<input id="username" placeholder="Roblox Username" maxlength="20" required>
+<button id="submit" type="submit">Zur Liste hinzufügen</button>
+</form>
+<p id="status"></p>
+</section>
+
+<section class="panel">
+<h2>👥 Mitglieder</h2>
+<p id="count">Lade Mitglieder ...</p>
+<div id="members"></div>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = "DEINE_SUPABASE_URL";
+const SUPABASE_KEY = "DEIN_SUPABASE_ANON_KEY";
+
+const db = supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+let device = localStorage.getItem("friend_device");
+
+if(!device){
+  device = crypto.randomUUID();
+  localStorage.setItem("friend_device",device);
+}
+
+const form = document.getElementById("signup");
+const status = document.getElementById("status");
+
+async function loadMembers(){
+  const {data,error} = await db
+    .from("members")
+    .select("*")
+    .order("created_at",{ascending:false});
+
+  if(error){
+    status.textContent="Fehler beim Laden!";
+    return;
+  }
+
+  const container=document.getElementById("members");
+  container.replaceChildren();
+
+  document.getElementById("count").textContent =
+    data.length+" Mitglieder";
+
+  data.forEach(member=>{
+    const card=document.createElement("div");
+    card.className="member";
+
+    const info=document.createElement("div");
+    const name=document.createElement("strong");
+    name.textContent=member.display_name;
+
+    const username=document.createElement("div");
+    const small=document.createElement("small");
+    small.textContent="@"+member.roblox_username;
+
+    username.append(small);
+    info.append(name,username);
+
+    const link=document.createElement("a");
+    link.className="profile";
+    link.textContent="Profil ↗";
+    link.href="https://www.roblox.com/search/users?keyword="+
+      encodeURIComponent(member.roblox_username);
+    link.target="_blank";
+    link.rel="noopener noreferrer";
+
+    card.append(info,link);
+    container.append(card);
+  });
+}
+
+form.addEventListener("submit",async e=>{
+  e.preventDefault();
+
+  const name=document.getElementById("name").value.trim();
+  const username=document.getElementById("username").value.trim();
+
+  if(!/^[A-Za-z0-9_]{3,20}$/.test(username)){
+    status.textContent="Ungültiger Roblox Username!";
+    return;
+  }
+
+  document.getElementById("submit").disabled=true;
+
+  const {error}=await db.from("members").insert({
+    display_name:name,
+    roblox_username:username,
+    device_id:device
+  });
+
+  if(error){
+    status.textContent=error.code==="23505"
+      ?"Du bist bereits registriert!"
+      :"Fehler bei der Registrierung!";
+    document.getElementById("submit").disabled=false;
+    return;
+  }
+
+  form.hidden=true;
+  status.textContent="Erfolgreich registriert!";
+  loadMembers();
+});
+
+async function checkDevice(){
+  const {data}=await db.from("members")
+    .select("id")
+    .eq("device_id",device)
+    .maybeSingle();
+
+  if(data){
+    form.hidden=true;
+    status.textContent="Dieses Gerät ist bereits registriert.";
+  }
+}
+
+db.channel("members-live")
+.on("postgres_changes",{
+  event:"*",schema:"public",table:"members"
+},loadMembers)
+.subscribe();
+
+loadMembers();
+checkDevice();
+</script>
+</body>
+</html>
